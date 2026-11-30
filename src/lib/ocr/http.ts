@@ -1,12 +1,5 @@
 import { OcrError, type OcrProvider, type OcrResult } from "./provider";
-import { isPermanentOcrError, type PermanentOcrError } from "./text";
-
-/** The permanent code recorded for a 413/415/422 whose body has a code the app does not know. */
-const PERMANENT_BY_STATUS: Record<number, PermanentOcrError> = {
-  413: "file_too_large",
-  415: "unsupported_type",
-  422: "unreadable",
-};
+import { isPermanentOcrError } from "./text";
 
 /** A soma-OCR instance, through its public v1 API only. */
 export class HttpOcrProvider implements OcrProvider {
@@ -32,15 +25,17 @@ export class HttpOcrProvider implements OcrProvider {
       throw new OcrError("unreachable", true);
     }
     if (!res.ok) {
-      const body = (await res.json().catch(() => null)) as { error?: string } | null;
-      const code = body?.error ?? `http_${res.status}`;
+      const body = (await res.json().catch(() => null)) as { error?: unknown } | null;
+      const named = typeof body?.error === "string" ? body.error : null;
+      const byStatus = `http_${res.status}`;
       // 400/401/403/404: our key, URL or languages are wrong; fixing the setting must make these documents readable.
-      if ([400, 401, 403, 404].includes(res.status)) throw new OcrError(code, true, false);
-      // 413/415/422: this file can never be read, recorded with a code the app knows is permanent.
-      const permanent = PERMANENT_BY_STATUS[res.status];
-      if (permanent) throw new OcrError(isPermanentOcrError(code) ? code : permanent, false);
-      // 429/5xx: try again later.
-      throw new OcrError(code, res.status === 429 || res.status >= 500);
+      if ([400, 401, 403, 404].includes(res.status)) throw new OcrError(named ?? byStatus, true, false);
+      // 429/5xx: try again later (never under a "can never be read" code).
+      if (res.status === 429 || res.status >= 500) throw new OcrError(named && !isPermanentOcrError(named) ? named : byStatus, true);
+      // Other 4xx (413/415/422): not retried automatically. Recorded as never readable only when soma-OCR's JSON names
+      // a known permanent reason; anything else (a proxy's HTML 413, a 422 without our error key) is recorded by
+      // status, so staff can still press "Read text again".
+      throw new OcrError(isPermanentOcrError(named) ? named : byStatus, false);
     }
     const b = (await res.json()) as { text: string; confidence: number; page_count: number; engine: string };
     return { text: b.text, confidence: b.confidence, pageCount: b.page_count, engine: b.engine };

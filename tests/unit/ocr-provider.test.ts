@@ -73,19 +73,39 @@ describe("HttpOcrProvider", () => {
     expect(err).toMatchObject({ code: "file_too_large", retryable: false, consumesAttempt: true });
   });
 
-  it("reports every input error with a code the app knows can never be read", async () => {
+  it("marks a file never readable only when soma-OCR names a known permanent reason", async () => {
     for (const [status, body, code] of [
       [413, { error: "too_many_pages" }, "too_many_pages"],
-      [413, { error: "something_new" }, "file_too_large"],
-      [415, null, "unsupported_type"],
+      [413, { error: "image_too_large" }, "image_too_large"],
+      [415, { error: "unsupported_type" }, "unsupported_type"],
       [422, { error: "unreadable" }, "unreadable"],
-      [422, { error: "bad_pdf" }, "unreadable"],
     ] as const) {
-      vi.stubGlobal("fetch", vi.fn(async () => (body ? Response.json(body, { status }) : new Response("no", { status }))));
+      vi.stubGlobal("fetch", vi.fn(async () => Response.json(body, { status })));
       const err = await new HttpOcrProvider("https://ocr.example", "k").read(png, "a.png", "image/png").catch((e) => e);
-      expect(err, `${status} ${body?.error}`).toMatchObject({ code, retryable: false });
+      expect(err, `${status} ${body.error}`).toMatchObject({ code, retryable: false });
       expect(isPermanentOcrError(err.code)).toBe(true);
     }
+  });
+
+  it("records other input errors by status: not retried automatically, but staff can still re-read", async () => {
+    for (const [status, body, code] of [
+      [413, { error: "something_new" }, "http_413"],
+      [413, null, "http_413"], // e.g. a proxy's HTML "Request Entity Too Large"
+      [415, null, "http_415"],
+      [422, { error: "bad_pdf" }, "http_422"],
+      [422, { detail: [{ msg: "field required" }] }, "http_422"], // a validation error without our error key
+    ] as const) {
+      vi.stubGlobal("fetch", vi.fn(async () => (body ? Response.json(body, { status }) : new Response("<html>too large</html>", { status }))));
+      const err = await new HttpOcrProvider("https://ocr.example", "k").read(png, "a.png", "image/png").catch((e) => e);
+      expect(err, `${status} ${JSON.stringify(body)}`).toMatchObject({ code, retryable: false });
+      expect(isPermanentOcrError(err.code)).toBe(false);
+    }
+  });
+
+  it("never records a permanent reason for a failure that is retried", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ error: "file_too_large" }, { status: 503 })));
+    const err = await new HttpOcrProvider("https://ocr.example", "k").read(png, "a.png", "image/png").catch((e) => e);
+    expect(err).toMatchObject({ code: "http_503", retryable: true });
   });
 
   it("retries configuration errors without using up attempts", async () => {
