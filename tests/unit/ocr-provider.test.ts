@@ -109,14 +109,16 @@ describe("HttpOcrProvider", () => {
   });
 
   it("retries configuration errors without using up attempts", async () => {
-    for (const [status, body] of [
-      [401, { error: "unauthorized" }],
-      [400, { error: "unsupported_language" }],
-      [404, null],
+    for (const [status, body, code] of [
+      [401, { error: "unauthorized" }, "unauthorized"],
+      [400, { error: "unsupported_language" }, "unsupported_language"],
+      [404, null, "http_404"],
+      // A configuration error never carries a "can never be read" code (it is retried without using up attempts).
+      [400, { error: "file_too_large" }, "http_400"],
     ] as const) {
       vi.stubGlobal("fetch", vi.fn(async () => (body ? Response.json(body, { status }) : new Response("no", { status }))));
       const err = await new HttpOcrProvider("https://ocr.example", "k").read(png, "a.png", "image/png").catch((e) => e);
-      expect(err).toMatchObject({ retryable: true, consumesAttempt: false });
+      expect(err, `${status} ${body?.error}`).toMatchObject({ code, retryable: true, consumesAttempt: false });
     }
   });
 

@@ -28,10 +28,12 @@ export class HttpOcrProvider implements OcrProvider {
       const body = (await res.json().catch(() => null)) as { error?: unknown } | null;
       const named = typeof body?.error === "string" ? body.error : null;
       const byStatus = `http_${res.status}`;
+      // A failure that is retried never carries a "can never be read" code.
+      const retriedCode = named && !isPermanentOcrError(named) ? named : byStatus;
       // 400/401/403/404: our key, URL or languages are wrong; fixing the setting must make these documents readable.
-      if ([400, 401, 403, 404].includes(res.status)) throw new OcrError(named ?? byStatus, true, false);
-      // 429/5xx: try again later (never under a "can never be read" code).
-      if (res.status === 429 || res.status >= 500) throw new OcrError(named && !isPermanentOcrError(named) ? named : byStatus, true);
+      if ([400, 401, 403, 404].includes(res.status)) throw new OcrError(retriedCode, true, false);
+      // 429/5xx: try again later.
+      if (res.status === 429 || res.status >= 500) throw new OcrError(retriedCode, true);
       // Other 4xx (413/415/422): not retried automatically. Recorded as never readable only when soma-OCR's JSON names
       // a known permanent reason; anything else (a proxy's HTML 413, a 422 without our error key) is recorded by
       // status, so staff can still press "Read text again".
