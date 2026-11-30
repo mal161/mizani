@@ -20,6 +20,9 @@ const eslintConfig = [
       "out/**",
       "build/**",
       "next-env.d.ts",
+      // Local, untracked tooling (agent skills, browser snapshots): not part of the app.
+      ".claude/**",
+      ".playwright-mcp/**",
     ],
   },
 ];
