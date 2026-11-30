@@ -8,6 +8,17 @@ export interface OcrTextRow {
   /** Set while a read holds the document (see claim_document_text). */
   claimed_at?: string | null;
   updated_at?: string | null;
+  /** Long PDFs are read in parts: pages in the document, and pages read so far. */
+  pages_total?: number | null;
+  pages_done?: number | null;
+}
+
+/** Pages read of the total, for a multi-page document still being read or stopped part-way; otherwise null. */
+export function ocrProgress(row: OcrTextRow | null): { done: number; total: number } | null {
+  if (!row || row.status === "done" || row.status === "skipped") return null;
+  const total = Number(row.pages_total ?? 0);
+  if (total <= 1) return null;
+  return { done: Math.min(Number(row.pages_done ?? 0), total), total };
 }
 
 /** Below this mean confidence, OCR text is shown with a warning and kept out of AI summaries. */

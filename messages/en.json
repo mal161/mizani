@@ -976,6 +976,10 @@
       "unreadable": "This file is damaged or cannot be opened, so its text cannot be read.",
       "missing_document": "This file is missing from storage, so its text cannot be read.",
       "encrypted_pdf": "This PDF is protected with a password, so its text cannot be read. Ask for a copy saved without a password."
-    }
+    },
+    "progress": "Reading this scan: {done} of {total} pages…",
+    "stalledProgress": "Reading this scan stopped at page {done} of {total}.",
+    "failedProgress": "The text of this scan could not be read past page {done} of {total}.",
+    "partial": "Text read so far ({done} of {total} pages)"
   }
 }

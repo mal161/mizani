@@ -5,6 +5,7 @@ import { getOcrProvider, OcrError, type OcrProvider, type OcrResult } from "./in
 import { logAudit } from "@/lib/audit";
 import { ForbiddenError, type StaffUser } from "@/lib/auth/staff-types";
 import { isPermanentOcrError, PERMANENT_OCR_ERRORS } from "./text";
+import { nextPdfPart, openPdfForParts } from "./parts";
 
 /** Reads per document before it stays `failed` (the cron retries until then). */
 export const MAX_OCR_ATTEMPTS = 3;
@@ -18,6 +19,40 @@ export const OCR_SWEEP_BUDGET_MS = 150_000;
 
 export type OcrRunStatus = "done" | "failed" | "skipped" | "pending" | "off";
 
+/**
+ * A long PDF is read part by part (parts.ts). One run starts no new part after this long (each part may take up to
+ * 120 s), so a run's claim always ends well inside the 5 minutes after which another reader may take the document.
+ * It then saves its progress and hands the rest to a fresh run (continueLater).
+ */
+export const OCR_RUN_BUDGET_MS = 150_000;
+
+export interface RunOptions {
+  /** How long this run may keep starting new parts (default OCR_RUN_BUDGET_MS). At least one part is always read. */
+  budgetMs?: number;
+  /** Starts a fresh run for the rest of a long document (default: the internal /api/ocr/continue route). */
+  continueLater?: (documentId: string) => Promise<void>;
+}
+
+/** Asks this deployment's /api/ocr/continue route (CRON_SECRET) to carry on reading in a new background task. */
+async function continueViaRoute(documentId: string): Promise<void> {
+  const base = process.env.APP_URL || (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : "");
+  const secret = process.env.CRON_SECRET;
+  if (!base || !secret) {
+    console.warn("ocr: set APP_URL and CRON_SECRET so long documents continue at once; the daily job carries on meanwhile");
+    return;
+  }
+  try {
+    await fetch(`${base.replace(/\/+$/, "")}/api/ocr/continue`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${secret}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ documentId }),
+      signal: AbortSignal.timeout(10_000),
+    });
+  } catch (e) {
+    console.warn("ocr: could not hand over a long document; the daily job carries on", e instanceof Error ? e.message : "");
+  }
+}
+
 async function ocrActive(): Promise<boolean> {
   if (!getOcrProvider()) return false;
   return (await loadWorkflowConfig()).ocrEnabled;
@@ -28,7 +63,8 @@ async function ocrActive(): Promise<boolean> {
  * PDFs that already have a text layer are `skipped`. Never throws: every failure is recorded with a short code.
  * Returns "off" (and writes nothing) when OCR is switched off or not configured.
  */
-export async function runOcr(documentId: string): Promise<OcrRunStatus> {
+export async function runOcr(documentId: string, opts: RunOptions = {}): Promise<OcrRunStatus> {
+  const started = Date.now();
   try {
     if (!(await ocrActive())) return "off";
     const provider = getOcrProvider()!;
@@ -46,7 +82,7 @@ export async function runOcr(documentId: string): Promise<OcrRunStatus> {
     }
 
     try {
-      return await readClaimed(admin, provider, documentId);
+      return await readClaimed(admin, provider, documentId, started, opts);
     } catch (e) {
       // We hold the claim: release it with a failure staff can retry, instead of leaving the document "Reading…"
       // until the claim goes stale.
@@ -68,7 +104,13 @@ export async function runOcr(documentId: string): Promise<OcrRunStatus> {
 }
 
 /** The read itself, once runOcr holds the claim. Every outcome is stored with the claim released. */
-async function readClaimed(admin: ReturnType<typeof createAdminClient>, provider: OcrProvider, documentId: string): Promise<OcrRunStatus> {
+async function readClaimed(
+  admin: ReturnType<typeof createAdminClient>,
+  provider: OcrProvider,
+  documentId: string,
+  started: number,
+  opts: RunOptions,
+): Promise<OcrRunStatus> {
   const finish = async (fields: Record<string, unknown>) => {
     const { error } = await admin.from("document_texts").update({ ...fields, claimed_at: null }).eq("document_id", documentId);
     if (error) throw new Error(`finish: ${error.message}`);
@@ -93,10 +135,8 @@ async function readClaimed(admin: ReturnType<typeof createAdminClient>, provider
     return "skipped";
   }
 
-  let r: OcrResult;
-  try {
-    r = await provider.read(bytes, doc.file_name, doc.mime);
-  } catch (e) {
+  // A failed read is recorded with its code; whatever earlier parts read is kept, so the next attempt resumes.
+  const failed = async (e: unknown): Promise<OcrRunStatus> => {
     const err = e instanceof OcrError ? e : new OcrError("engine_error", true);
     let attempts: Record<string, number> = {};
     if (!err.retryable) attempts = { attempts: MAX_OCR_ATTEMPTS };
@@ -106,8 +146,72 @@ async function readClaimed(admin: ReturnType<typeof createAdminClient>, provider
     }
     await finish({ status: "failed", error: err.code, ...attempts });
     return "failed";
+  };
+
+  const pdf = doc.mime === "application/pdf" ? await openPdfForParts(bytes) : null;
+  if (!pdf) {
+    // An image, or a PDF the PDF library cannot open (the OCR service gives the reason): one read of the whole file.
+    let r: OcrResult;
+    try {
+      r = await provider.read(bytes, doc.file_name, doc.mime);
+    } catch (e) {
+      return failed(e);
+    }
+    await finish({
+      status: "done",
+      text: r.text,
+      confidence: r.confidence,
+      page_count: r.pageCount,
+      pages_total: r.pageCount,
+      pages_done: r.pageCount,
+      engine: r.engine,
+      error: null,
+    });
+    return "done";
   }
-  await finish({ status: "done", text: r.text, confidence: r.confidence, page_count: r.pageCount, engine: r.engine, error: null });
+
+  // A PDF is read part by part, resuming after the pages an earlier run already read.
+  const { data: progress, error: progressErr } = await admin
+    .from("document_texts")
+    .select("pages_done,text,confidence")
+    .eq("document_id", documentId)
+    .single();
+  if (progressErr) throw new Error(`progress: ${progressErr.message}`);
+  let done = Math.min(Number(progress.pages_done ?? 0), pdf.pageCount);
+  let text = done > 0 ? (progress.text ?? "") : "";
+  let confidence = done > 0 ? Number(progress.confidence ?? 0) : 0;
+  const { error: totalErr } = await admin.from("document_texts").update({ pages_total: pdf.pageCount }).eq("document_id", documentId);
+  if (totalErr) throw new Error(`pages_total: ${totalErr.message}`);
+
+  const budget = opts.budgetMs ?? OCR_RUN_BUDGET_MS;
+  let readOne = false;
+  while (done < pdf.pageCount) {
+    if (readOne && Date.now() - started >= budget) {
+      // Out of time: keep what was read, let the claim go, and hand the rest to a fresh run.
+      await finish({ status: "pending", error: null });
+      await (opts.continueLater ?? continueViaRoute)(documentId);
+      return "pending";
+    }
+    const part = await nextPdfPart(pdf, done);
+    let r: OcrResult;
+    try {
+      r = await provider.read(part.bytes, doc.file_name, "application/pdf");
+    } catch (e) {
+      return failed(e);
+    }
+    readOne = true;
+    const pages = part.to - part.from;
+    confidence = (confidence * done + r.confidence * pages) / (done + pages);
+    if (r.text.trim()) text = text ? `${text}\n\n${r.text}` : r.text;
+    done = part.to;
+    // A part that was read is progress: attempts start again, so a long document is never failed for its length.
+    const { error } = await admin
+      .from("document_texts")
+      .update({ text, confidence: Math.round(confidence * 10) / 10, pages_done: done, page_count: done, engine: r.engine, attempts: 0 })
+      .eq("document_id", documentId);
+    if (error) throw new Error(`save part: ${error.message}`);
+  }
+  await finish({ status: "done", error: null, page_count: done });
   return "done";
 }
 
@@ -167,7 +271,8 @@ export async function sweepOcr(
   let processed = 0;
   for (const id of ids) {
     if (Date.now() - started >= budget) break;
-    await runOcr(id);
+    // A long document may use only what is left of the sweep's budget, then continues in its own run.
+    await runOcr(id, { budgetMs: budget - (Date.now() - started) });
     processed += 1;
   }
   return { processed };

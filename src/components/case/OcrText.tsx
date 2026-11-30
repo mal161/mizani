@@ -1,11 +1,11 @@
 import { getTranslations } from "next-intl/server";
-import { OCR_RELIABLE_CONFIDENCE, ocrView, type OcrTextRow } from "@/lib/ocr/text";
+import { OCR_RELIABLE_CONFIDENCE, ocrProgress, ocrView, type OcrTextRow } from "@/lib/ocr/text";
 import { OcrRereadButton } from "./OcrRereadButton";
 
 export type { OcrTextRow } from "@/lib/ocr/text";
 
 /** The document_texts columns OcrText needs (select them as `document_texts(...)`). */
-export const OCR_TEXT_COLUMNS = "status,text,confidence,error,claimed_at,updated_at";
+export const OCR_TEXT_COLUMNS = "status,text,confidence,error,claimed_at,updated_at,pages_total,pages_done";
 
 /**
  * What OCR read from one scanned document, for staff and commissioners only (the RLS on document_texts
@@ -29,9 +29,15 @@ export async function OcrText({
   const view = ocrView(row, { ocrOn, canReread: Boolean(rereadAction), now: Date.now() });
   if (view.kind === "hidden" || !row) return null;
   const t = await getTranslations("ocr");
+  // A long PDF is read in parts: say how far it has got, and show the pages read so far.
+  const progress = ocrProgress(row);
   const message =
     view.kind === "reading"
-      ? t("pending")
+      ? progress
+        ? t("progress", progress)
+        : t("pending")
+      : progress && progress.done > 0 && (view.kind === "failed" || view.kind === "stalled")
+        ? t(view.kind === "failed" ? "failedProgress" : "stalledProgress", progress)
       : view.kind === "off"
         ? t(view.failed ? "offFailed" : "off")
         : view.kind === "unreadable"
@@ -57,6 +63,13 @@ export async function OcrText({
         )}
       </div>
       {view.kind === "text" && <OcrTextDetails row={row} t={t} />}
+      {view.kind !== "text" && progress && progress.done > 0 && (row.text ?? "").trim() && (
+        <details className="mt-1 rounded-md border border-slate-200 bg-white">
+          <summary className="cursor-pointer px-3 py-2 text-sm text-slate-700">{t("partial", progress)}</summary>
+          <p className="max-h-64 overflow-y-auto px-3 pb-2 text-sm whitespace-pre-wrap text-slate-800">{(row.text ?? "").trim()}</p>
+          <p className="px-3 pb-3 text-xs text-slate-500">{t("note")}</p>
+        </details>
+      )}
     </div>
   );
 }

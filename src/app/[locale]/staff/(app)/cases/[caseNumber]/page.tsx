@@ -14,6 +14,7 @@ import { Link, type Locale } from "@/i18n/routing";
 import { CaseActions } from "./CaseActions";
 import { rereadOcrAction } from "./actions";
 import { OcrText, OCR_TEXT_COLUMNS, type OcrTextRow } from "@/components/case/OcrText";
+import { RefreshWhileReading } from "@/components/case/RefreshWhileReading";
 import { getOcrProvider } from "@/lib/ocr";
 import { latestAi } from "@/lib/ai/triage";
 import { getAiProvider } from "@/lib/ai";
@@ -48,6 +49,9 @@ export default async function StaffCasePage({ params }: { params: Promise<{ loca
   const [triageRow, summaryRow, flags] = await Promise.all([latestAi(c.id, "triage"), latestAi(c.id, "case_summary"), caseFlags(c.id)]);
   const aiOn = cfg.aiEnabled && getAiProvider() !== null;
   const ocrOn = cfg.ocrEnabled && getOcrProvider() !== null;
+  // Pages of a long scan appear as each part is read: refresh while any scan here is still being read.
+  const readingScans =
+    ocrOn && (docs ?? []).some((d) => (d.document_texts as unknown as { status?: string } | null)?.status === "pending");
   // Advocate notification state (server-side; this page already passed requireStaff).
   const admin = createAdminClient();
   const [{ data: advCase }, { data: advDeadline }, { data: advResponses }, { data: shareDocs }] = await Promise.all([
@@ -75,6 +79,7 @@ export default async function StaffCasePage({ params }: { params: Promise<{ loca
 
   return (
     <main className="mx-auto grid max-w-6xl gap-6 px-4 py-8 lg:grid-cols-[1fr_360px]">
+      <RefreshWhileReading active={readingScans} />
       <div className="flex min-w-0 flex-col gap-6">
         <Link href="/staff" className="text-sm underline">
           ← {t("back")}
