@@ -35,7 +35,7 @@ Day-to-day running of Mizani once it is installed (see [self-hosting.md](self-ho
 ### Scanned documents (OCR)
 
 - Each scanned upload is read by soma-OCR right after it is uploaded; staff see the result under the document on the case page ("Text read from this scan (OCR)", with a confidence score).
-- Each run of the deadline job retries failed reads (three attempts per document; a wrong key or URL does not use up attempts) and reads documents uploaded before OCR was switched on, up to five per run. A document that still fails shows **Read text again** to officers and admins.
+- Each run of the deadline job retries failed reads (three attempts per document; a wrong key or URL does not use up attempts) and reads documents uploaded before OCR was switched on, up to five per run. A document that still fails shows **Read text again** to officers and admins, and so does a read that stopped part-way (`interrupted`, or still `pending` five minutes after it started). Files that can never be read (`unsupported_type`, `file_too_large`, `image_too_large`, `too_many_pages`, `unreadable`, `missing_document`) show the reason instead; nothing is offered while a read is running, and while OCR is switched off the page says so.
 - `document_texts` shows the state of every document (`pending`, `done`, `failed` with a short error code, `skipped` for PDFs that already contain text). Many `unreachable` errors mean Mizani cannot reach soma-OCR: check from where Mizani runs, e.g. `docker exec mizani wget -qO- http://soma-ocr:8080/health` (Docker) or `curl http://127.0.0.1:8080/health` (Node directly). `unauthorized` means `OCR_API_KEY` does not match soma-OCR's `API_KEYS`.
 
 ## Rotating secrets

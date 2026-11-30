@@ -963,6 +963,18 @@
     "summary": "Maandishi yaliyosomwa kutoka hati hii (OCR) · uhakika {confidence}%",
     "low": "Uhakika mdogo",
     "empty": "Hakuna maandishi yaliyopatikana katika hati hii.",
-    "note": "OCR inaweza kusoma maneno vibaya. Linganisha na hati kabla ya kuyategemea."
+    "note": "OCR inaweza kusoma maneno vibaya. Linganisha na hati kabla ya kuyategemea.",
+    "rereading": "Inaanza…",
+    "stalled": "Usomaji wa hati hii ulisimama kabla ya kukamilika.",
+    "off": "Usomaji wa maandishi (OCR) umezimwa, kwa hiyo hati hii haijasomwa.",
+    "offFailed": "Maandishi ya hati hii hayakuweza kusomwa, na usomaji wa maandishi (OCR) umezimwa.",
+    "unreadable": {
+      "unsupported_type": "Maandishi hayawezi kusomwa kutoka aina hii ya faili.",
+      "file_too_large": "Faili hili ni kubwa mno kusomwa maandishi yake.",
+      "image_too_large": "Picha hii ni kubwa mno kusomwa maandishi yake.",
+      "too_many_pages": "Faili hili lina kurasa nyingi mno kusomwa maandishi yake.",
+      "unreadable": "Faili hili limeharibika au haliwezi kufunguliwa, kwa hiyo maandishi yake hayawezi kusomwa.",
+      "missing_document": "Faili hili halipo kwenye hifadhi, kwa hiyo maandishi yake hayawezi kusomwa."
+    }
   }
 }

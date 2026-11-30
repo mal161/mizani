@@ -1,39 +1,49 @@
 import { getTranslations } from "next-intl/server";
-import { OCR_RELIABLE_CONFIDENCE, type OcrTextRow } from "@/lib/ocr/text";
+import { OCR_RELIABLE_CONFIDENCE, ocrView, type OcrTextRow } from "@/lib/ocr/text";
+import { OcrRereadButton } from "./OcrRereadButton";
 
 export type { OcrTextRow } from "@/lib/ocr/text";
 
+/** The document_texts columns OcrText needs (select them as `document_texts(...)`). */
+export const OCR_TEXT_COLUMNS = "status,text,confidence,error,claimed_at,updated_at";
+
 /**
  * What OCR read from one scanned document, for staff and commissioners only (the RLS on document_texts
- * returns nothing to anyone else). `rereadAction` adds a "Read text again" button after a failure.
+ * returns nothing to anyone else). `ocrOn`: OCR is configured and switched on. `rereadAction` adds a
+ * "Read text again" button where a read can help (a failure that may pass, or a read that died part-way).
  */
 export async function OcrText({
   row,
   documentId,
   path,
+  ocrOn,
   rereadAction,
 }: {
   row: OcrTextRow | null;
   documentId: string;
   path: string;
+  ocrOn: boolean;
   rereadAction?: (formData: FormData) => Promise<void>;
 }) {
-  if (!row || row.status === "skipped") return null;
+  // Server component, rendered per request: the clock decides whether a claim is stale.
+  const view = ocrView(row, { ocrOn, canReread: Boolean(rereadAction), now: Date.now() });
+  if (view.kind === "hidden" || !row) return null;
   const t = await getTranslations("ocr");
+  const line = "mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600";
 
-  if (row.status === "pending") return <p className="mt-1 text-xs text-slate-500">{t("pending")}</p>;
+  if (view.kind === "reading") return <p className="mt-1 text-xs text-slate-500">{t("pending")}</p>;
+  if (view.kind === "off") return <p className={line}>{t(view.failed ? "offFailed" : "off")}</p>;
+  if (view.kind === "unreadable") return <p className={line}>{t(`unreadable.${view.reason}`)}</p>;
 
-  if (row.status === "failed") {
+  if (view.kind === "failed" || view.kind === "stalled") {
     return (
-      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600">
-        <span>{t("failed")}</span>
-        {rereadAction && (
+      <div className={line}>
+        <span>{t(view.kind === "failed" ? "failed" : "stalled")}</span>
+        {view.reread && rereadAction && (
           <form action={rereadAction}>
             <input type="hidden" name="documentId" value={documentId} />
             <input type="hidden" name="path" value={path} />
-            <button type="submit" className="font-medium text-primary underline underline-offset-2 hover:text-primary-hover">
-              {t("reread")}
-            </button>
+            <OcrRereadButton label={t("reread")} pendingLabel={t("rereading")} />
           </form>
         )}
       </div>
