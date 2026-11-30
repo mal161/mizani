@@ -9,7 +9,6 @@ export function OcrRereadButton({ label, pendingLabel }: { label: string; pendin
     <button
       type="submit"
       disabled={pending}
-      aria-disabled={pending}
       className="font-medium text-primary underline underline-offset-2 hover:text-primary-hover disabled:cursor-wait disabled:text-slate-500 disabled:no-underline"
     >
       {pending ? pendingLabel : label}

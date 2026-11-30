@@ -65,24 +65,26 @@ test("the case page tells the truth about each OCR state and only offers a re-re
     await page.goto(url);
   };
   const reread = page.getByRole("button", { name: "Read text again" });
+  // Each state is announced from one live region per document.
+  const status = (text: string) => page.getByRole("status").filter({ hasText: text });
   const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
 
   // A file that can never be read: an explanation, no button.
   await setRow({ status: "failed", error: "unsupported_type", attempts: 3, text: null, claimed_at: null });
-  await expect(page.getByText("Text cannot be read from this type of file.")).toBeVisible();
+  await expect(status("Text cannot be read from this type of file.")).toBeVisible();
   await expect(reread).toHaveCount(0);
   await setRow({ status: "failed", error: "file_too_large", attempts: 3 });
-  await expect(page.getByText("This file is too large for its text to be read.")).toBeVisible();
+  await expect(status("This file is too large for its text to be read.")).toBeVisible();
   await expect(reread).toHaveCount(0);
 
   // A read in progress: no button.
   await setRow({ status: "pending", error: null, attempts: 1, claimed_at: minutesAgo(0) });
-  await expect(page.getByText("Reading the text of this scan…")).toBeVisible();
+  await expect(status("Reading the text of this scan…")).toBeVisible();
   await expect(reread).toHaveCount(0);
 
   // A read that died part-way: offered again.
   await setRow({ status: "pending", attempts: 3, claimed_at: minutesAgo(10) });
-  await expect(page.getByText("Reading this scan stopped before it finished.")).toBeVisible();
+  await expect(status("Reading this scan stopped before it finished.")).toBeVisible();
   await expect(reread).toBeVisible();
 
   // A failure that may pass: offered; pressing it starts one read and the button goes away.
@@ -99,10 +101,10 @@ test("the case page tells the truth about each OCR state and only offers a re-re
   await db().from("settings").upsert({ key: "ocr_enabled", value: false });
   try {
     await setRow({ status: "pending", error: null, attempts: 0, text: null, claimed_at: null });
-    await expect(page.getByText("Text reading (OCR) is switched off, so this scan has not been read.")).toBeVisible();
+    await expect(status("Text reading (OCR) is switched off, so this scan has not been read.")).toBeVisible();
     await expect(page.getByText("Reading the text of this scan…")).toHaveCount(0);
     await setRow({ status: "failed", error: "engine_error", attempts: 3 });
-    await expect(page.getByText("The text of this scan could not be read, and text reading (OCR) is switched off.")).toBeVisible();
+    await expect(status("The text of this scan could not be read, and text reading (OCR) is switched off.")).toBeVisible();
     await expect(reread).toHaveCount(0);
 
     const commissionerContext = await browser.newContext();

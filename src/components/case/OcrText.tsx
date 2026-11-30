@@ -29,17 +29,26 @@ export async function OcrText({
   const view = ocrView(row, { ocrOn, canReread: Boolean(rereadAction), now: Date.now() });
   if (view.kind === "hidden" || !row) return null;
   const t = await getTranslations("ocr");
-  const line = "mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600";
+  const message =
+    view.kind === "reading"
+      ? t("pending")
+      : view.kind === "off"
+        ? t(view.failed ? "offFailed" : "off")
+        : view.kind === "unreadable"
+          ? t(`unreadable.${view.reason}`)
+          : view.kind === "failed" || view.kind === "stalled"
+            ? t(view.kind)
+            : null;
+  const canReread = (view.kind === "failed" || view.kind === "stalled") && view.reread && rereadAction;
 
-  if (view.kind === "reading") return <p className="mt-1 text-xs text-slate-500">{t("pending")}</p>;
-  if (view.kind === "off") return <p className={line}>{t(view.failed ? "offFailed" : "off")}</p>;
-  if (view.kind === "unreadable") return <p className={line}>{t(`unreadable.${view.reason}`)}</p>;
-
-  if (view.kind === "failed" || view.kind === "stalled") {
-    return (
-      <div className={line}>
-        <span>{t(view.kind === "failed" ? "failed" : "stalled")}</span>
-        {view.reread && rereadAction && (
+  // One live region per document, mounted in every state (same element tree), so a change of state is announced.
+  return (
+    <div className="mt-1">
+      <div className={message ? "flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600" : undefined}>
+        <p role="status" className={message ? undefined : "sr-only"}>
+          {message}
+        </p>
+        {canReread && (
           <form action={rereadAction}>
             <input type="hidden" name="documentId" value={documentId} />
             <input type="hidden" name="path" value={path} />
@@ -47,13 +56,16 @@ export async function OcrText({
           </form>
         )}
       </div>
-    );
-  }
+      {view.kind === "text" && <OcrTextDetails row={row} t={t} />}
+    </div>
+  );
+}
 
+function OcrTextDetails({ row, t }: { row: OcrTextRow; t: Awaited<ReturnType<typeof getTranslations<"ocr">>> }) {
   const confidence = Math.round(Number(row.confidence ?? 0));
   const text = (row.text ?? "").trim();
   return (
-    <details className="mt-1 rounded-md border border-slate-200 bg-white">
+    <details className="rounded-md border border-slate-200 bg-white">
       <summary className="cursor-pointer px-3 py-2 text-sm text-slate-700">
         {t("summary", { confidence })}
         {confidence < OCR_RELIABLE_CONFIDENCE && (
