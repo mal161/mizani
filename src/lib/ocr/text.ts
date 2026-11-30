@@ -22,9 +22,10 @@ export const OCR_STALE_CLAIM_MS = 5 * 60_000;
 /**
  * Failure codes for files that can never be read: trying again cannot help, so "Read text again" is not
  * offered (and refused by the server). soma-OCR: 415 unsupported_type, 413 file_too_large / image_too_large /
- * too_many_pages, 422 unreadable / encrypted_pdf (needs a password); Mizani: missing_document. HttpOcrProvider records one of these only when
- * soma-OCR's JSON body names it; any other 413/415/422 is recorded as http_<status> (not retried automatically,
- * but staff can still re-read it). If an operator raises soma-OCR's limits, see docs/handover/operations.md.
+ * too_many_pages, 422 unreadable / encrypted_pdf (needs a password); Mizani: missing_document.
+ * HttpOcrProvider records one of these only when soma-OCR's JSON body names it; any other 413/415/422 is
+ * recorded as http_<status> (not retried automatically, but staff can still re-read it). If an operator
+ * raises soma-OCR's limits, see docs/handover/operations.md.
  */
 export const PERMANENT_OCR_ERRORS = [
   "unsupported_type",
