@@ -145,7 +145,7 @@ describe("FakeOcrProvider", () => {
       pageCount: 1,
       engine: "fake",
     });
-    expect(fake.calls).toEqual([{ fileName: "receipt.png", mime: "image/png" }]);
+    expect(fake.calls).toEqual([{ fileName: "receipt.png", mime: "image/png", pages: 1 }]);
   });
 
   it("reports low confidence and failures by file name", async () => {

@@ -76,3 +76,19 @@ describe("ocrView", () => {
     expect(ocrView(row({ status: "failed", error: "unsupported_type" }), off)).toEqual({ kind: "unreadable", reason: "unsupported_type" });
   });
 });
+
+describe("ocrProgress", () => {
+  it("reports pages read of the total while a multi-page document is being read, or after it stopped part-way", async () => {
+    const { ocrProgress } = await import("@/lib/ocr/text");
+    expect(ocrProgress(row({ status: "pending", pages_total: 85, pages_done: 40 }))).toEqual({ done: 40, total: 85 });
+    expect(ocrProgress(row({ status: "pending", pages_total: 85, pages_done: 0 }))).toEqual({ done: 0, total: 85 });
+    expect(ocrProgress(row({ status: "failed", error: "engine_error", pages_total: 85, pages_done: 40 }))).toEqual({ done: 40, total: 85 });
+  });
+  it("is null once done, for single pages, and before the page count is known", async () => {
+    const { ocrProgress } = await import("@/lib/ocr/text");
+    expect(ocrProgress(row({ status: "done", pages_total: 85, pages_done: 85 }))).toBeNull();
+    expect(ocrProgress(row({ status: "pending", pages_total: 1, pages_done: 0 }))).toBeNull();
+    expect(ocrProgress(row({ status: "pending" }))).toBeNull();
+    expect(ocrProgress(null)).toBeNull();
+  });
+});

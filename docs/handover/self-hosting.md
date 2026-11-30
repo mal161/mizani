@@ -118,6 +118,7 @@ A fresh install has an empty `advocates` table; the demo roll in `supabase/seed.
 | `OCR_PROVIDER` | `none` (scans not read), `http` (a soma-OCR instance) or `fake` (demo) | no (default `none`) | no |
 | `OCR_URL` | Address of the ACC's soma-OCR instance, e.g. `http://127.0.0.1:8080` | with `http` | no |
 | `OCR_API_KEY` | The key soma-OCR was started with for Mizani (the part after `name:` in its `API_KEYS`) | with `http` | **yes** |
+| `APP_URL` | This installation's own address, e.g. `https://mizani.acc.example`. Long scans are read in 20-page parts; when one background task runs out of time it asks this address (`/api/ocr/continue`, with `CRON_SECRET`) to carry on at once. Not needed on Vercel, which provides the address; without it the deadline job carries on instead | no | no |
 
 `OTP_TEST_CODE` exists for automated tests only. It is ignored when `SMS_PROVIDER=africastalking` or `NODE_ENV=production`; **never set it on a server**.
 

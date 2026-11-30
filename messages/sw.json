@@ -976,6 +976,10 @@
       "unreadable": "Faili hili limeharibika au haliwezi kufunguliwa, kwa hiyo maandishi yake hayawezi kusomwa.",
       "missing_document": "Faili hili halipo kwenye hifadhi, kwa hiyo maandishi yake hayawezi kusomwa.",
       "encrypted_pdf": "PDF hii imelindwa kwa nenosiri, kwa hiyo maandishi yake hayawezi kusomwa. Omba nakala iliyohifadhiwa bila nenosiri."
-    }
+    },
+    "progress": "Inasoma hati hii: kurasa {done} kati ya {total}…",
+    "stalledProgress": "Usomaji wa hati hii ulisimama kwenye ukurasa {done} kati ya {total}.",
+    "failedProgress": "Maandishi ya hati hii hayakuweza kusomwa baada ya ukurasa {done} kati ya {total}.",
+    "partial": "Maandishi yaliyosomwa hadi sasa (kurasa {done} kati ya {total})"
   }
 }

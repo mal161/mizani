@@ -9,6 +9,7 @@ import { labelFor } from "@/lib/cases/workflow-config";
 import { logAudit } from "@/lib/audit";
 import { COMMISSION_ROLES } from "@/lib/commission/roles";
 import { OcrText, OCR_TEXT_COLUMNS, type OcrTextRow } from "@/components/case/OcrText";
+import { RefreshWhileReading } from "@/components/case/RefreshWhileReading";
 import { getOcrProvider } from "@/lib/ocr";
 import { caseHearings } from "@/lib/commission/hearings";
 import { currentDecision } from "@/lib/commission/decisions";
@@ -51,6 +52,9 @@ export default async function CommissionCasePage({ params }: { params: Promise<{
   const roll = adv?.advocates as unknown as { full_name: string; admission_no: string; firm: string | null } | null;
   const names = new Map(members.map((m) => [m.id, m.name]));
   const ocrOn = cfg.ocrEnabled && getOcrProvider() !== null;
+  // Pages of a long scan appear as each part is read: refresh while any scan here is still being read.
+  const readingScans =
+    ocrOn && (docs ?? []).some((d) => (d.document_texts as unknown as { status?: string } | null)?.status === "pending");
 
   const t = await getTranslations("commission");
   const tCase = await getTranslations("staffCase");
@@ -71,6 +75,7 @@ export default async function CommissionCasePage({ params }: { params: Promise<{
 
   return (
     <main className="mx-auto grid max-w-6xl gap-6 px-4 py-8 lg:grid-cols-[1fr_400px]">
+      <RefreshWhileReading active={readingScans} />
       <div className="flex min-w-0 flex-col gap-6">
         <Link href="/commission" className="text-sm underline">
           ← {t("back")}

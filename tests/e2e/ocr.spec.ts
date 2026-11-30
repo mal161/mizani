@@ -118,3 +118,33 @@ test("the case page tells the truth about each OCR state and only offers a re-re
     else await db().from("settings").delete().eq("key", "ocr_enabled");
   }
 });
+
+test("a long scan read in parts shows its progress and the text so far, and the page updates itself", async ({ page }) => {
+  test.setTimeout(300_000);
+  await loginAsStaff(page, "staff", "en", "Nairobi");
+  const slug = await walkInWithScan(page, "bundle-scan.png");
+  const url = `/en/staff/cases/${slug}`;
+  await waitForOcrText(page, url);
+  const { data: kase } = await db().from("cases").select("id").eq("case_number", slug.replaceAll("-", "/")).single();
+  const { data: doc } = await db().from("documents").select("id").eq("case_id", kase!.id).single();
+  const set = async (fields: Record<string, unknown>) =>
+    expect((await db().from("document_texts").update(fields).eq("document_id", doc!.id)).error).toBeNull();
+  const status = (text: string) => page.getByRole("status").filter({ hasText: text });
+
+  // Part-way through: progress, and the pages read so far behind a disclosure.
+  await set({ status: "pending", pages_total: 85, pages_done: 40, text: "Pages one to forty of the bundle", claimed_at: new Date().toISOString(), error: null });
+  await page.goto(url);
+  await expect(status("Reading this scan: 40 of 85 pages…")).toBeVisible();
+  await page.getByText("Text read so far (40 of 85 pages)").click();
+  await expect(page.getByText("Pages one to forty of the bundle")).toBeVisible();
+
+  // The next part lands while the page is open: it refreshes itself, no reload.
+  await set({ pages_done: 60, text: "Pages one to sixty of the bundle", claimed_at: new Date().toISOString() });
+  await expect(status("Reading this scan: 60 of 85 pages…")).toBeVisible({ timeout: 20_000 });
+
+  // A part failed: where it stopped, the text so far, and a re-read (which resumes from page 61).
+  await set({ status: "failed", error: "engine_error", claimed_at: null, attempts: 1 });
+  await page.goto(url);
+  await expect(status("could not be read past page 60 of 85")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Read text again" })).toBeVisible();
+});
