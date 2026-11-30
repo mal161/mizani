@@ -974,7 +974,8 @@
       "image_too_large": "Picha hii ni kubwa mno kusomwa maandishi yake.",
       "too_many_pages": "Faili hili lina kurasa nyingi mno kusomwa maandishi yake.",
       "unreadable": "Faili hili limeharibika au haliwezi kufunguliwa, kwa hiyo maandishi yake hayawezi kusomwa.",
-      "missing_document": "Faili hili halipo kwenye hifadhi, kwa hiyo maandishi yake hayawezi kusomwa."
+      "missing_document": "Faili hili halipo kwenye hifadhi, kwa hiyo maandishi yake hayawezi kusomwa.",
+      "encrypted_pdf": "PDF hii imelindwa kwa nenosiri, kwa hiyo maandishi yake hayawezi kusomwa. Omba nakala iliyohifadhiwa bila nenosiri."
     }
   }
 }

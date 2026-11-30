@@ -16,7 +16,7 @@ const on = { ocrOn: true, canReread: true, now: NOW };
 
 describe("isPermanentOcrError", () => {
   it("is true for files that can never be read", () => {
-    for (const code of ["unsupported_type", "file_too_large", "image_too_large", "too_many_pages", "unreadable", "missing_document"]) {
+    for (const code of ["unsupported_type", "file_too_large", "image_too_large", "too_many_pages", "unreadable", "missing_document", "encrypted_pdf"]) {
       expect(isPermanentOcrError(code), code).toBe(true);
     }
   });
@@ -61,6 +61,11 @@ describe("ocrView", () => {
     for (const reason of PERMANENT_OCR_ERRORS) {
       expect(ocrView(row({ status: "failed", error: reason }), on), reason).toEqual({ kind: "unreadable", reason });
     }
+  });
+
+  it("explains that a password-protected PDF cannot be read, without a retry", () => {
+    expect(ocrView(row({ status: "failed", error: "encrypted_pdf" }), on)).toEqual({ kind: "unreadable", reason: "encrypted_pdf" });
+    expect(ocrView(row({ status: "failed", error: "encrypted_pdf" }), { ...on, ocrOn: false })).toEqual({ kind: "unreadable", reason: "encrypted_pdf" });
   });
 
   it("says OCR is switched off instead of 'Reading…' or offering a retry that cannot run", () => {

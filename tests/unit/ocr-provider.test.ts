@@ -79,6 +79,7 @@ describe("HttpOcrProvider", () => {
       [413, { error: "image_too_large" }, "image_too_large"],
       [415, { error: "unsupported_type" }, "unsupported_type"],
       [422, { error: "unreadable" }, "unreadable"],
+      [422, { error: "encrypted_pdf" }, "encrypted_pdf"], // a password-protected PDF
     ] as const) {
       vi.stubGlobal("fetch", vi.fn(async () => Response.json(body, { status })));
       const err = await new HttpOcrProvider("https://ocr.example", "k").read(png, "a.png", "image/png").catch((e) => e);

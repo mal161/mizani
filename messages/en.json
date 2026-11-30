@@ -974,7 +974,8 @@
       "image_too_large": "This image is too large for its text to be read.",
       "too_many_pages": "This file has too many pages for its text to be read.",
       "unreadable": "This file is damaged or cannot be opened, so its text cannot be read.",
-      "missing_document": "This file is missing from storage, so its text cannot be read."
+      "missing_document": "This file is missing from storage, so its text cannot be read.",
+      "encrypted_pdf": "This PDF is protected with a password, so its text cannot be read. Ask for a copy saved without a password."
     }
   }
 }
