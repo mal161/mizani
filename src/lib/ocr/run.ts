@@ -4,7 +4,7 @@ import { loadWorkflowConfig } from "@/lib/cases/load-workflow";
 import { getOcrProvider, OcrError, type OcrProvider, type OcrResult } from "./index";
 import { logAudit } from "@/lib/audit";
 import { ForbiddenError, type StaffUser } from "@/lib/auth/staff-types";
-import { isPermanentOcrError, OCR_STALE_CLAIM_MS, PERMANENT_OCR_ERRORS } from "./text";
+import { isPermanentOcrError, PERMANENT_OCR_ERRORS } from "./text";
 
 /** Reads per document before it stays `failed` (the cron retries until then). */
 export const MAX_OCR_ATTEMPTS = 3;
@@ -131,17 +131,18 @@ export async function sweepOcr(
 
   // A read killed mid-way (e.g. the function hit its time limit) on its last attempt would stay "pending" for
   // ever: make it a failure, so staff see "Read text again". Earlier attempts are picked up by the retry below.
-  let dead = admin
-    .from("document_texts")
-    .update({ status: "failed", error: "interrupted", claimed_at: null })
-    .eq("status", "pending")
-    .gte("attempts", MAX_OCR_ATTEMPTS)
-    .lt("claimed_at", new Date(Date.now() - OCR_STALE_CLAIM_MS).toISOString());
+  // Staleness is judged by the database clock (the one that stamped claimed_at), inside the SQL function.
+  let scopeIds: string[] | null = null;
   if (scope.caseId) {
     const { data: docs } = await admin.from("documents").select("id").eq("case_id", scope.caseId);
-    dead = dead.in("document_id", (docs ?? []).map((d) => d.id as string));
+    scopeIds = (docs ?? []).map((d) => d.id as string);
   }
-  await dead;
+  const { error: deadErr } = await admin.rpc("mark_interrupted_document_texts", {
+    p_max_attempts: MAX_OCR_ATTEMPTS,
+    p_document_ids: scopeIds,
+  });
+  // The cleanup failing must not stop the retries and first reads below.
+  if (deadErr) console.error("ocr sweep: marking interrupted reads failed", deadErr.message);
 
   let retry = admin
     .from("document_texts")
@@ -180,28 +181,20 @@ export async function sweepOcr(
 export type RereadResult = "started" | "in_progress" | "unreadable" | "nothing_to_do" | "off";
 
 /**
- * "Read text again": gives the document fresh attempts in one conditional UPDATE, only when no read can be
- * running: a failure that may pass, or a pending read whose claim (or, unclaimed, whose last change) is older than
- * the stale limit. Two presses at once, or a press from a page rendered before a read started, find the row
- * pending and fresh, so a second read is never started. The caller schedules runOcr.
+ * "Read text again": gives the document fresh attempts (SQL function reread_document_text, one conditional
+ * UPDATE), only when no read can be running: a failure that may pass, or a pending read whose claim (or,
+ * unclaimed, whose last change) is older than 5 minutes by the database clock. Two presses at once, or a press
+ * from a page rendered before a read started, find the row pending and fresh, so a second read is never started.
+ * The caller schedules runOcr.
  */
 export async function rereadOcr(documentId: string): Promise<Exclude<RereadResult, "off">> {
   const admin = createAdminClient();
-  const cutoff = `"${new Date(Date.now() - OCR_STALE_CLAIM_MS).toISOString()}"`;
-  const { data: updated, error } = await admin
-    .from("document_texts")
-    .update({ status: "pending", attempts: 0, error: null, claimed_at: null })
-    .eq("document_id", documentId)
-    .or(
-      [
-        `and(status.eq.failed,or(error.is.null,error.not.in.(${PERMANENT_OCR_ERRORS.join(",")})))`,
-        `and(status.eq.pending,claimed_at.lt.${cutoff})`,
-        `and(status.eq.pending,claimed_at.is.null,updated_at.lt.${cutoff})`,
-      ].join(","),
-    )
-    .select("document_id");
+  const { data: started, error } = await admin.rpc("reread_document_text", {
+    p_document_id: documentId,
+    p_permanent: [...PERMANENT_OCR_ERRORS],
+  });
   if (error) throw new Error(`reread: ${error.message}`);
-  if (updated?.length) return "started";
+  if (started) return "started";
 
   const { data: row } = await admin.from("document_texts").select("status,error").eq("document_id", documentId).maybeSingle();
   if (row?.status === "pending") return "in_progress";

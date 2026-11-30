@@ -123,7 +123,11 @@ export async function setShareAction(formData: FormData): Promise<void> {
   await setDocumentSharedAs(actor, String(formData.get("documentId")), formData.get("shared") === "true");
 }
 
-/** "Read text again" on a scanned document whose OCR failed (officers and admins). */
+/**
+ * "Read text again" on a scanned document whose OCR failed with a reason that may pass, or whose read stopped
+ * part-way (officers and admins). The `in_progress`, `unreadable`, `nothing_to_do` and `off` results are ignored on
+ * purpose: nothing changed, and the revalidated page shows the document's true state.
+ */
 export async function rereadOcrAction(formData: FormData): Promise<void> {
   const actor = await assertStaff(WRITERS);
   const { rereadDocumentTextAs } = await import("@/lib/ocr/run");

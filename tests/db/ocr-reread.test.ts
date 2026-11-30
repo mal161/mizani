@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, beforeEach, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach, vi } from "vitest";
 import { uploadEvidence } from "@/lib/cases/evidence";
 import { resetOcrProviderForTests } from "@/lib/ocr";
 import { rereadDocumentTextAs, runOcr } from "@/lib/ocr/run";
@@ -46,6 +46,9 @@ beforeEach(() => {
 });
 afterAll(async () => {
   await setOcrEnabled(savedSetting);
+});
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 describe("rereadDocumentTextAs", () => {
@@ -120,6 +123,26 @@ describe("rereadDocumentTextAs", () => {
     expect(await row(id)).toMatchObject({ status: "pending", attempts: 0, claimed_at: null });
     await tasks[0]();
     expect(await row(id)).toMatchObject({ status: "done", claimed_at: null });
+  });
+
+  it("retries a pending read that nobody picked up within the stale limit", async () => {
+    // Inserted rows keep the given updated_at (the touch trigger runs on UPDATE only).
+    const id = await doc("never-picked-up.png", { status: "pending", attempts: 0, claimed_at: null, updated_at: minutesAgo(10) });
+    const tasks: (() => Promise<void>)[] = [];
+    expect(await rereadDocumentTextAs(officer, id, (t) => tasks.push(t))).toBe("started");
+    await tasks[0]();
+    expect(await row(id)).toMatchObject({ status: "done", claimed_at: null });
+  });
+
+  it("judges a claim stale by the database clock, not the app server clock", async () => {
+    const id = await doc("clock-skew.png", { status: "failed", error: "engine_error", attempts: 1 });
+    await adminClient().rpc("claim_document_text", { p_document_id: id, p_max_attempts: 3 });
+    // The app server clock runs 10 minutes ahead of the database: the fresh claim must still count as running.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.now() + 10 * 60_000);
+    const tasks: (() => Promise<void>)[] = [];
+    expect(await rereadDocumentTextAs(officer, id, (t) => tasks.push(t))).toBe("in_progress");
+    expect(tasks).toHaveLength(0);
   });
 
   it("does nothing while OCR is switched off (the read could not run)", async () => {

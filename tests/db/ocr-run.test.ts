@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, beforeEach, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from "vitest";
 import { fileComplaint } from "@/lib/cases/file-complaint";
 import { uploadEvidence } from "@/lib/cases/evidence";
 import { getOcrProvider, resetOcrProviderForTests, OcrError } from "@/lib/ocr";
@@ -197,5 +197,36 @@ describe("review fixes", () => {
     await sweepOcr({ caseId: kase.id });
     expect(await row(id)).toMatchObject({ status: "pending", attempts: MAX_OCR_ATTEMPTS });
     expect(fake().calls).toHaveLength(0);
+  });
+
+  it("judges a read dead by the database clock, not the app server clock", async () => {
+    const kase = await makeCase(userId);
+    const [id] = await uploadEvidence(kase.id, [png("skew-running.png")], userId);
+    await adminClient().from("document_texts").insert({ document_id: id, status: "pending", attempts: MAX_OCR_ATTEMPTS - 1 });
+    await adminClient().rpc("claim_document_text", { p_document_id: id, p_max_attempts: MAX_OCR_ATTEMPTS });
+    // The app server clock runs 10 minutes ahead of the database: the fresh claim must not be marked interrupted.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.now() + 10 * 60_000);
+    try {
+      await sweepOcr({ caseId: kase.id });
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(await row(id)).toMatchObject({ status: "pending", attempts: MAX_OCR_ATTEMPTS });
+    expect((await row(id))?.claimed_at).not.toBeNull();
+  });
+
+  it("reads documents an operator reset to pending after raising soma-OCR limits (the documented recovery)", async () => {
+    const kase = await makeCase(userId);
+    const [id] = await uploadEvidence(kase.id, [png("was-too-large.png")], userId);
+    await adminClient().from("document_texts").insert({ document_id: id, status: "failed", error: "file_too_large", attempts: MAX_OCR_ATTEMPTS });
+    await adminClient()
+      .from("document_texts")
+      .update({ status: "pending", attempts: 0, error: null, claimed_at: null })
+      .eq("status", "failed")
+      .in("error", ["file_too_large", "too_many_pages", "image_too_large"])
+      .eq("document_id", id);
+    await sweepOcr({ caseId: kase.id });
+    expect(await row(id)).toMatchObject({ status: "done", error: null, claimed_at: null });
   });
 });
