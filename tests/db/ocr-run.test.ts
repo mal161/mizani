@@ -3,7 +3,7 @@ import { fileComplaint } from "@/lib/cases/file-complaint";
 import { uploadEvidence } from "@/lib/cases/evidence";
 import { getOcrProvider, resetOcrProviderForTests, OcrError } from "@/lib/ocr";
 import type { FakeOcrProvider } from "@/lib/ocr/fake";
-import { MAX_OCR_ATTEMPTS, queueOcr, runOcr, sweepOcr } from "@/lib/ocr/run";
+import { MAX_OCR_ATTEMPTS, OCR_SWEEP_BUDGET_MS, queueOcr, runOcr, sweepOcr } from "@/lib/ocr/run";
 import { adminClient, signInAs, makeCase } from "../helpers/db";
 import { makeTextPdf } from "../helpers/pdf";
 
@@ -170,5 +170,32 @@ describe("review fixes", () => {
     const [id] = await uploadEvidence(kase.id, [png("late.png")], userId);
     expect(await sweepOcr({ caseId: kase.id, budgetMs: 0 })).toEqual({ processed: 0 });
     expect(await row(id)).toBeNull();
+  });
+
+  it("counts the time budget from when the cron request started, not from when the OCR sweep began", async () => {
+    const kase = await makeCase(userId);
+    const [id] = await uploadEvidence(kase.id, [png("after-deadlines.png")], userId);
+    // The deadline sweep ran first and used up the whole budget.
+    expect(await sweepOcr({ caseId: kase.id, startedAt: Date.now() - OCR_SWEEP_BUDGET_MS })).toEqual({ processed: 0 });
+    expect(await row(id)).toBeNull();
+  });
+
+  it("reads again, at the next sweep, a document whose read died before its last attempt", async () => {
+    const kase = await makeCase(userId);
+    const [id] = await uploadEvidence(kase.id, [png("killed-early.png")], userId);
+    const stale = new Date(Date.now() - 10 * 60_000).toISOString();
+    await adminClient().from("document_texts").insert({ document_id: id, status: "pending", attempts: 1, claimed_at: stale });
+    await sweepOcr({ caseId: kase.id });
+    expect(await row(id)).toMatchObject({ status: "done", attempts: 2, claimed_at: null });
+  });
+
+  it("leaves a read that is still running alone", async () => {
+    const kase = await makeCase(userId);
+    const [id] = await uploadEvidence(kase.id, [png("running.png")], userId);
+    const fresh = new Date(Date.now() - 30_000).toISOString();
+    await adminClient().from("document_texts").insert({ document_id: id, status: "pending", attempts: MAX_OCR_ATTEMPTS, claimed_at: fresh });
+    await sweepOcr({ caseId: kase.id });
+    expect(await row(id)).toMatchObject({ status: "pending", attempts: MAX_OCR_ATTEMPTS });
+    expect(fake().calls).toHaveLength(0);
   });
 });

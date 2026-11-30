@@ -3,6 +3,7 @@ import { getOcrProvider, resetOcrProviderForTests } from "@/lib/ocr";
 import { FakeOcrProvider } from "@/lib/ocr/fake";
 import { HttpOcrProvider } from "@/lib/ocr/http";
 import { OcrError } from "@/lib/ocr/provider";
+import { isPermanentOcrError } from "@/lib/ocr/text";
 
 const ENV_KEYS = ["OCR_PROVIDER", "OCR_URL", "OCR_API_KEY"] as const;
 const saved = Object.fromEntries(ENV_KEYS.map((k) => [k, process.env[k]]));
@@ -70,6 +71,21 @@ describe("HttpOcrProvider", () => {
     const err = await new HttpOcrProvider("https://ocr.example", "k").read(png, "a.png", "image/png").catch((e) => e);
     expect(err).toBeInstanceOf(OcrError);
     expect(err).toMatchObject({ code: "file_too_large", retryable: false, consumesAttempt: true });
+  });
+
+  it("reports every input error with a code the app knows can never be read", async () => {
+    for (const [status, body, code] of [
+      [413, { error: "too_many_pages" }, "too_many_pages"],
+      [413, { error: "something_new" }, "file_too_large"],
+      [415, null, "unsupported_type"],
+      [422, { error: "unreadable" }, "unreadable"],
+      [422, { error: "bad_pdf" }, "unreadable"],
+    ] as const) {
+      vi.stubGlobal("fetch", vi.fn(async () => (body ? Response.json(body, { status }) : new Response("no", { status }))));
+      const err = await new HttpOcrProvider("https://ocr.example", "k").read(png, "a.png", "image/png").catch((e) => e);
+      expect(err, `${status} ${body?.error}`).toMatchObject({ code, retryable: false });
+      expect(isPermanentOcrError(err.code)).toBe(true);
+    }
   });
 
   it("retries configuration errors without using up attempts", async () => {
