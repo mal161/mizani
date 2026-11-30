@@ -13,7 +13,8 @@ import { Timeline, type TimelineEvent } from "@/components/case/Timeline";
 import { Link, type Locale } from "@/i18n/routing";
 import { CaseActions } from "./CaseActions";
 import { rereadOcrAction } from "./actions";
-import { OcrText, type OcrTextRow } from "@/components/case/OcrText";
+import { OcrText, OCR_TEXT_COLUMNS, type OcrTextRow } from "@/components/case/OcrText";
+import { getOcrProvider } from "@/lib/ocr";
 import { latestAi } from "@/lib/ai/triage";
 import { getAiProvider } from "@/lib/ai";
 import { caseFlags } from "@/lib/cases/flags";
@@ -39,13 +40,14 @@ export default async function StaffCasePage({ params }: { params: Promise<{ loca
 
   const [{ data: events }, { data: docs }, { data: officers }, cfg] = await Promise.all([
     supabase.from("case_events").select("id,type,visibility,created_at,body").eq("case_id", c.id).order("created_at"),
-    supabase.from("documents").select("id,file_name,visibility,created_at,document_texts(status,text,confidence)").eq("case_id", c.id).order("created_at"),
+    supabase.from("documents").select(`id,file_name,visibility,created_at,document_texts(${OCR_TEXT_COLUMNS})`).eq("case_id", c.id).order("created_at"),
     supabase.from("profiles").select("id,full_name,office").in("role", ["staff", "admin"]).eq("active", true).order("full_name"),
     loadWorkflowConfig(),
   ]);
   // Staff-only extras (page already passed requireStaff): AI output and database flags.
   const [triageRow, summaryRow, flags] = await Promise.all([latestAi(c.id, "triage"), latestAi(c.id, "case_summary"), caseFlags(c.id)]);
   const aiOn = cfg.aiEnabled && getAiProvider() !== null;
+  const ocrOn = cfg.ocrEnabled && getOcrProvider() !== null;
   // Advocate notification state (server-side; this page already passed requireStaff).
   const admin = createAdminClient();
   const [{ data: advCase }, { data: advDeadline }, { data: advResponses }, { data: shareDocs }] = await Promise.all([
@@ -130,6 +132,7 @@ export default async function StaffCasePage({ params }: { params: Promise<{ loca
                     row={d.document_texts as unknown as OcrTextRow | null}
                     documentId={d.id}
                     path={`/${locale}/staff/cases/${caseSlug(c.case_number)}`}
+                    ocrOn={ocrOn}
                     rereadAction={user.role !== "commissioner" ? rereadOcrAction : undefined}
                   />
                 </li>

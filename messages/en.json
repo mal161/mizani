@@ -963,6 +963,19 @@
     "summary": "Text read from this scan (OCR) · confidence {confidence}%",
     "low": "Low confidence",
     "empty": "No text was found in this scan.",
-    "note": "OCR can misread words. Check against the scan before relying on it."
+    "note": "OCR can misread words. Check against the scan before relying on it.",
+    "rereading": "Starting…",
+    "stalled": "Reading this scan stopped before it finished.",
+    "off": "Text reading (OCR) is switched off, so this scan has not been read.",
+    "offFailed": "The text of this scan could not be read, and text reading (OCR) is switched off.",
+    "unreadable": {
+      "unsupported_type": "Text cannot be read from this type of file.",
+      "file_too_large": "This file is too large for its text to be read.",
+      "image_too_large": "This image is too large for its text to be read.",
+      "too_many_pages": "This file has too many pages for its text to be read.",
+      "unreadable": "This file is damaged or cannot be opened, so its text cannot be read.",
+      "missing_document": "This file is missing from storage, so its text cannot be read.",
+      "encrypted_pdf": "This PDF is protected with a password, so its text cannot be read. Ask for a copy saved without a password."
+    }
   }
 }

@@ -1,49 +1,71 @@
 import { getTranslations } from "next-intl/server";
-import { OCR_RELIABLE_CONFIDENCE, type OcrTextRow } from "@/lib/ocr/text";
+import { OCR_RELIABLE_CONFIDENCE, ocrView, type OcrTextRow } from "@/lib/ocr/text";
+import { OcrRereadButton } from "./OcrRereadButton";
 
 export type { OcrTextRow } from "@/lib/ocr/text";
 
+/** The document_texts columns OcrText needs (select them as `document_texts(...)`). */
+export const OCR_TEXT_COLUMNS = "status,text,confidence,error,claimed_at,updated_at";
+
 /**
  * What OCR read from one scanned document, for staff and commissioners only (the RLS on document_texts
- * returns nothing to anyone else). `rereadAction` adds a "Read text again" button after a failure.
+ * returns nothing to anyone else). `ocrOn`: OCR is configured and switched on. `rereadAction` adds a
+ * "Read text again" button where a read can help (a failure that may pass, or a read that died part-way).
  */
 export async function OcrText({
   row,
   documentId,
   path,
+  ocrOn,
   rereadAction,
 }: {
   row: OcrTextRow | null;
   documentId: string;
   path: string;
+  ocrOn: boolean;
   rereadAction?: (formData: FormData) => Promise<void>;
 }) {
-  if (!row || row.status === "skipped") return null;
+  // Server component, rendered per request: the clock decides whether a claim is stale.
+  const view = ocrView(row, { ocrOn, canReread: Boolean(rereadAction), now: Date.now() });
+  if (view.kind === "hidden" || !row) return null;
   const t = await getTranslations("ocr");
+  const message =
+    view.kind === "reading"
+      ? t("pending")
+      : view.kind === "off"
+        ? t(view.failed ? "offFailed" : "off")
+        : view.kind === "unreadable"
+          ? t(`unreadable.${view.reason}`)
+          : view.kind === "failed" || view.kind === "stalled"
+            ? t(view.kind)
+            : null;
+  const canReread = (view.kind === "failed" || view.kind === "stalled") && view.reread && rereadAction;
 
-  if (row.status === "pending") return <p className="mt-1 text-xs text-slate-500">{t("pending")}</p>;
-
-  if (row.status === "failed") {
-    return (
-      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600">
-        <span>{t("failed")}</span>
-        {rereadAction && (
+  // One live region per document, mounted in every state (same element tree), so a change of state is announced.
+  return (
+    <div className="mt-1">
+      <div className={message ? "flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600" : undefined}>
+        <p role="status" className={message ? undefined : "sr-only"}>
+          {message}
+        </p>
+        {canReread && (
           <form action={rereadAction}>
             <input type="hidden" name="documentId" value={documentId} />
             <input type="hidden" name="path" value={path} />
-            <button type="submit" className="font-medium text-primary underline underline-offset-2 hover:text-primary-hover">
-              {t("reread")}
-            </button>
+            <OcrRereadButton label={t("reread")} pendingLabel={t("rereading")} />
           </form>
         )}
       </div>
-    );
-  }
+      {view.kind === "text" && <OcrTextDetails row={row} t={t} />}
+    </div>
+  );
+}
 
+function OcrTextDetails({ row, t }: { row: OcrTextRow; t: Awaited<ReturnType<typeof getTranslations<"ocr">>> }) {
   const confidence = Math.round(Number(row.confidence ?? 0));
   const text = (row.text ?? "").trim();
   return (
-    <details className="mt-1 rounded-md border border-slate-200 bg-white">
+    <details className="rounded-md border border-slate-200 bg-white">
       <summary className="cursor-pointer px-3 py-2 text-sm text-slate-700">
         {t("summary", { confidence })}
         {confidence < OCR_RELIABLE_CONFIDENCE && (

@@ -1,5 +1,5 @@
 import { getFormatter, getTranslations } from "next-intl/server";
-import { Link, type Locale } from "@/i18n/routing";
+import { Link } from "@/i18n/routing";
 import { caseSlug } from "@/lib/cases/case-number";
 import { StageBadge } from "@/components/case/StageBadge";
 import { isStage, type Stage } from "@/lib/cases/stages";
@@ -20,11 +20,9 @@ export interface StaffCaseRow {
 
 export async function CaseTable({
   rows,
-  locale,
   stageLabels,
 }: {
   rows: StaffCaseRow[];
-  locale: Locale;
   stageLabels: Partial<Record<Stage, string>>;
 }) {
   const t = await getTranslations("staffCases");

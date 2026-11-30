@@ -15,12 +15,22 @@ const goodTriage = {
   language: "en",
 };
 
+/** The request fields these tests check (the provider sends more). */
+type SentRequest = {
+  model: string;
+  max_tokens: number;
+  output_config: { effort: string };
+  fallbacks: string;
+  betas: string[];
+  messages: unknown;
+};
+
 function stub(response: unknown | (() => never)) {
-  const calls: Record<string, unknown>[] = [];
+  const calls: SentRequest[] = [];
   const client: ParseClient = {
     beta: {
       messages: {
-        parse: (async (params: Record<string, unknown>) => {
+        parse: (async (params: SentRequest) => {
           calls.push(params);
           if (typeof response === "function") (response as () => never)();
           return response;
@@ -43,7 +53,7 @@ describe("ClaudeProvider", () => {
     const p = new ClaudeProvider({ client });
     const r = await p.triage({ text: "redacted text", categories });
     expect(r).toEqual({ ok: true, value: goodTriage });
-    const req = calls[0] as Record<string, any>;
+    const req = calls[0];
     expect(req.model).toBe("claude-opus-5-5");
     expect(req.output_config.effort).toBe("low");
     expect(req.max_tokens).toBe(2000);
@@ -74,7 +84,7 @@ describe("ClaudeProvider", () => {
     const { client, calls } = stub({ stop_reason: "end_turn", parsed_output: out });
     const r = await new ClaudeProvider({ client }).summarizeCase({ complaint: "c", timeline: "t" });
     expect(r).toEqual({ ok: true, value: out });
-    expect((calls[0] as Record<string, any>).output_config.effort).toBe("medium");
+    expect(calls[0].output_config.effort).toBe("medium");
   });
 
   it("keeps the system prompt cache-stable (no dates or ids)", () => {

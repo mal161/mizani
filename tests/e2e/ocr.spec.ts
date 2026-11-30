@@ -1,5 +1,8 @@
 import { test, expect, type Page } from "@playwright/test";
+import { createClient } from "@supabase/supabase-js";
 import { loginAsStaff } from "./helpers";
+
+const db = () => createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
 
 // A tiny valid PNG: the fake OCR provider does not look at the pixels.
 const PNG = Buffer.from(
@@ -15,19 +18,23 @@ async function waitForOcrText(page: Page, url: string) {
   }).toPass({ timeout: 60_000 });
 }
 
-test("staff and commissioners see text read from a scanned walk-in document; only officers can re-read", async ({ page, browser }) => {
-  test.setTimeout(240_000);
-  await loginAsStaff(page, "staff", "en", "Nairobi");
+/** Registers a walk-in complaint with one scanned PNG; returns the case slug. */
+async function walkInWithScan(page: Page, fileName: string) {
   await page.goto("/en/staff/intake");
   await page.getByLabel("Complainant's full name").fill("Grace Wanjiru");
   await page.getByLabel("Advocate's name").fill("Unlisted Advocate");
   await page.getByLabel("Summary of complaint").fill("Advocate kept the sale money");
   await page.getByLabel("What happened").fill("I sold land through the advocate and the money was never paid to me after the sale.");
-  await page.locator('input[name="evidence"]').setInputFiles({ name: "receipt-scan.png", mimeType: "image/png", buffer: PNG });
+  await page.locator('input[name="evidence"]').setInputFiles({ name: fileName, mimeType: "image/png", buffer: PNG });
   await page.getByLabel(/consented/i).check();
   await page.getByRole("button", { name: "Register complaint" }).click();
-  const caseNumber = (await page.getByTestId("slip-case-number").textContent())!.trim();
-  const slug = caseNumber.replaceAll("/", "-");
+  return (await page.getByTestId("slip-case-number").textContent())!.trim().replaceAll("/", "-");
+}
+
+test("staff and commissioners see text read from a scanned walk-in document; only officers can re-read", async ({ page, browser }) => {
+  test.setTimeout(240_000);
+  await loginAsStaff(page, "staff", "en", "Nairobi");
+  const slug = await walkInWithScan(page, "receipt-scan.png");
 
   await waitForOcrText(page, `/en/staff/cases/${slug}`);
   await page.getByText(/Text read from this scan/).click();
@@ -41,4 +48,73 @@ test("staff and commissioners see text read from a scanned walk-in document; onl
   await expect(commissioner.getByText(/Text read from this scan \(OCR\) · confidence 90%/)).toBeVisible();
   await expect(commissioner.getByRole("button", { name: "Read text again" })).toHaveCount(0);
   await commissionerContext.close();
+});
+
+test("the case page tells the truth about each OCR state and only offers a re-read that can run", async ({ page, browser }) => {
+  test.setTimeout(300_000);
+  await loginAsStaff(page, "staff", "en", "Nairobi");
+  const slug = await walkInWithScan(page, "state-scan.png");
+  const url = `/en/staff/cases/${slug}`;
+  await waitForOcrText(page, url);
+
+  const { data: kase } = await db().from("cases").select("id").eq("case_number", slug.replaceAll("-", "/")).single();
+  const { data: doc } = await db().from("documents").select("id").eq("case_id", kase!.id).single();
+  const setRow = async (fields: Record<string, unknown>) => {
+    const { error } = await db().from("document_texts").update(fields).eq("document_id", doc!.id);
+    expect(error).toBeNull();
+    await page.goto(url);
+  };
+  const reread = page.getByRole("button", { name: "Read text again" });
+  // Each state is announced from one live region per document.
+  const status = (text: string) => page.getByRole("status").filter({ hasText: text });
+  const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
+
+  // A file that can never be read: an explanation, no button.
+  await setRow({ status: "failed", error: "unsupported_type", attempts: 3, text: null, claimed_at: null });
+  await expect(status("Text cannot be read from this type of file.")).toBeVisible();
+  await expect(reread).toHaveCount(0);
+  await setRow({ status: "failed", error: "file_too_large", attempts: 3 });
+  await expect(status("This file is too large for its text to be read.")).toBeVisible();
+  await expect(reread).toHaveCount(0);
+
+  // A read in progress: no button.
+  await setRow({ status: "pending", error: null, attempts: 1, claimed_at: minutesAgo(0) });
+  await expect(status("Reading the text of this scan…")).toBeVisible();
+  await expect(reread).toHaveCount(0);
+
+  // A read that died part-way: offered again.
+  await setRow({ status: "pending", attempts: 3, claimed_at: minutesAgo(10) });
+  await expect(status("Reading this scan stopped before it finished.")).toBeVisible();
+  await expect(reread).toBeVisible();
+
+  // A failure that may pass: offered; pressing it starts one read and the button goes away.
+  await setRow({ status: "failed", error: "engine_error", attempts: 3, claimed_at: null });
+  await expect(page.getByText("The text of this scan could not be read.")).toBeVisible();
+  await reread.click();
+  await expect(reread).toHaveCount(0);
+  await waitForOcrText(page, url);
+  const { data: audits } = await db().from("audit_log").select("id").eq("action", "ocr_reread").eq("entity_id", doc!.id);
+  expect(audits).toHaveLength(1);
+
+  // OCR switched off by an admin: no "Reading…" for ever, no button.
+  const { data: saved } = await db().from("settings").select("value").eq("key", "ocr_enabled").maybeSingle();
+  await db().from("settings").upsert({ key: "ocr_enabled", value: false });
+  try {
+    await setRow({ status: "pending", error: null, attempts: 0, text: null, claimed_at: null });
+    await expect(status("Text reading (OCR) is switched off, so this scan has not been read.")).toBeVisible();
+    await expect(page.getByText("Reading the text of this scan…")).toHaveCount(0);
+    await setRow({ status: "failed", error: "engine_error", attempts: 3 });
+    await expect(status("The text of this scan could not be read, and text reading (OCR) is switched off.")).toBeVisible();
+    await expect(reread).toHaveCount(0);
+
+    const commissionerContext = await browser.newContext();
+    const commissioner = await commissionerContext.newPage();
+    await loginAsStaff(commissioner, "commissioner", "en");
+    await commissioner.goto(`/en/commission/cases/${slug}`);
+    await expect(commissioner.getByText("The text of this scan could not be read, and text reading (OCR) is switched off.")).toBeVisible();
+    await commissionerContext.close();
+  } finally {
+    if (typeof saved?.value === "boolean") await db().from("settings").upsert({ key: "ocr_enabled", value: saved.value });
+    else await db().from("settings").delete().eq("key", "ocr_enabled");
+  }
 });

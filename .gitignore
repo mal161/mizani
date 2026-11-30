@@ -48,3 +48,6 @@ playwright-report/
 .env*.local
 .env.test
 !.env.example
+
+# local credential notes (never commit)
+private-logins*.txt

@@ -89,7 +89,7 @@ export default async function StaffHomePage({
           </button>
         </form>
       </div>
-      <CaseTable rows={(data ?? []) as StaffCaseRow[]} locale={locale} stageLabels={stageLabels} />
+      <CaseTable rows={(data ?? []) as StaffCaseRow[]} stageLabels={stageLabels} />
       {pages > 1 && (
         <nav className="flex items-center gap-3 text-sm" aria-label={t("pagination")}>
           {page > 1 && <Link href={href({ page: page - 1 })}>← {t("previous")}</Link>}
